@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount, tick } from "svelte";
+
   import ScalePanel from "./lib/components/ScalePanel.svelte";
   import TransformPanel from "./lib/components/TransformPanel.svelte";
   import ReferencesPanel from "./lib/components/ReferencesPanel.svelte";
@@ -11,9 +13,34 @@
   import StageCanvas from "./lib/components/StageCanvas.svelte";
   import { uiState } from "./lib/state/ui.svelte";
   import { loadSavedScale } from "./lib/state/scale.svelte";
+  import {
+    markProjectCacheReady,
+    restoreLastProject,
+    scheduleProjectCacheSave,
+  } from "./lib/state/projectCache";
 
   let stage: ReturnType<typeof StageCanvas> | undefined = $state();
+  let cacheRestored = $state(false);
+
   loadSavedScale();
+
+  onMount(async () => {
+    const { restored, hasView } = await restoreLastProject();
+
+    markProjectCacheReady();
+    cacheRestored = true;
+    uiState.projectRestored = restored;
+
+    if (restored && !hasView) {
+      await tick();
+      stage?.fitNow();
+    }
+  });
+
+  $effect(() => {
+    if (!cacheRestored) return;
+    scheduleProjectCacheSave();
+  });
 </script>
 
 <div class="app">

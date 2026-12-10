@@ -5,4 +5,5 @@ export const uiState = $state({
     freeRotateMode: false,
     moveBothPoints: false,
     sidebarOpen: false,
+    projectRestored: false,
 });

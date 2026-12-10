@@ -22,6 +22,7 @@ export const toolState = $state({
     naturalH: 0,
     fileName: '',
     originalFileName: '',
+    sourceBlob: null as Blob | null,
   },
   scale: {
     scaleDim: 'width' as ScaleDim,

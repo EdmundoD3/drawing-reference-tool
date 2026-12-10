@@ -63,6 +63,7 @@ type FileState = {
     naturalH: number;
     fileName: string;
     originalFileName: string;
+    sourceBlob: Blob | null;
 };
 
 type ScaleState = {
@@ -107,6 +108,18 @@ export type ToolState = {
     tools: ToolsState;
 };
 
+export interface ProjectView {
+  zoom: number;
+  panX: number;
+  panY: number;
+}
+
+export interface ProjectTransform {
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
+}
+
 export interface ProjectFile {
   version: 1;
 
@@ -132,4 +145,10 @@ export interface ProjectFile {
   vpRays: VanishingRay[];
 
   nextId: number;
+
+  view?: ProjectView;
+  transform?: ProjectTransform;
 }
+
+/** Project data without the embedded image, used by the local cache. */
+export type ProjectMeta = Omit<ProjectFile, "image">;

@@ -13,11 +13,53 @@ import {
 } from './state/image.svelte';
 import {
   DEFAULT_REF_COLOR,
+  freshTypeCounters,
   toolState,
 } from './state/state.svelte';
-import { transformState } from './state/transform.svelte';
+import { saveScale } from './state/scale.svelte';
+import { cleanTransform, transformState } from './state/transform.svelte';
 import { LINE_TYPE_LABEL } from './types';
-import type { ProjectFile, RefObjectType } from './types';
+import type { ProjectFile, ProjectMeta, RefObjectType } from './types';
+
+
+export function buildProjectMeta(): ProjectMeta {
+  return {
+    version: 1,
+    imageName: toolState.file.originalFileName,
+
+    scaleDim: toolState.scale.scaleDim,
+    scaleValue: toolState.scale.scaleValue,
+    unit: toolState.scale.unit,
+
+    gridRows: toolState.tools.gridRows,
+    gridCols: toolState.tools.gridCols,
+    showGrid: toolState.tools.showGrid,
+    showRulerTop: toolState.tools.showRulerTop,
+    showRulerLeft: toolState.tools.showRulerLeft,
+    goldenMode: toolState.tools.goldenMode,
+
+    measurements: toolState.tools.measurements.map((m) => ({ ...m })),
+    refObjects: toolState.tools.refObjects.map((o) => ({ ...o })),
+
+    vanishingPoint: toolState.tools.vanishingPoint
+      ? { ...toolState.tools.vanishingPoint }
+      : null,
+    vpRays: toolState.tools.vpRays.map((r) => ({ ...r })),
+
+    nextId: toolState.tools.nextId,
+
+    view: {
+      zoom: toolState.view.zoom,
+      panX: toolState.view.panX,
+      panY: toolState.view.panY,
+    },
+    transform: {
+      rotation: transformState.rotation,
+      scaleX: transformState.scaleX,
+      scaleY: transformState.scaleY,
+    },
+  };
+}
 
 
 function projectFileName(imageName: string): string {
@@ -42,25 +84,8 @@ export function saveProject() {
   tmp.getContext('2d')!.drawImage(toolState.file.image, 0, 0);
 
   const project: ProjectFile = {
-    version: 1,
+    ...buildProjectMeta(),
     image: tmp.toDataURL('image/png'),
-    imageName: toolState.file.originalFileName,
-
-    scaleDim: toolState.scale.scaleDim,
-    scaleValue: toolState.scale.scaleValue,
-    unit: toolState.scale.unit,
-
-    gridRows: toolState.tools.gridRows,
-    gridCols: toolState.tools.gridCols,
-    showGrid: toolState.tools.showGrid,
-    showRulerTop: toolState.tools.showRulerTop,
-    showRulerLeft: toolState.tools.showRulerLeft,
-    goldenMode: toolState.tools.goldenMode,
-    measurements: toolState.tools.measurements,
-    refObjects: toolState.tools.refObjects,
-    vanishingPoint: toolState.tools.vanishingPoint,
-    vpRays: toolState.tools.vpRays,
-    nextId: toolState.tools.nextId,
   };
 
   const blob = new Blob(
@@ -108,76 +133,142 @@ export function loadProject(file: File, onDone: () => void) {
     loadImageFromDataUrl(
       p.image,
       p.imageName,
-      () => {
-        toolState.scale.scaleDim = p.scaleDim || 'width';
-        toolState.scale.scaleValue = p.scaleValue || 14.5;
-        toolState.scale.unit = p.unit || 'cm';
-
-        toolState.tools.gridRows = p.gridRows || 10;
-        toolState.tools.gridCols = p.gridCols || 10;
-        toolState.tools.showGrid = p.showGrid !== false;
-        toolState.tools.showRulerTop = p.showRulerTop !== false;
-        toolState.tools.showRulerLeft = p.showRulerLeft !== false;
-        toolState.tools.goldenMode = p.goldenMode || 'none';
-
-        toolState.tools.measurements =
-          p.measurements || [];
-
-        const counters: Record<RefObjectType, number> = {
-          h: 0,
-          v: 0,
-          edge: 0,
-          custom: 0,
-          point: 0,
-        };
-
-        toolState.tools.refObjects =
-          (p.refObjects || []).map((o) => {
-            counters[o.type] =
-              (counters[o.type] || 0) + 1;
-
-            return {
-              ...o,
-              name:
-                o.name ||
-                `${LINE_TYPE_LABEL[o.type]} ${counters[o.type]}`,
-              locked: o.locked ?? false,
-              color: o.color ?? DEFAULT_REF_COLOR,
-            };
-          });
-
-        toolState.tools.typeCounters = counters;
-
-        toolState.tools.vanishingPoint =
-          p.vanishingPoint || null;
-
-        toolState.tools.vpRays =
-          p.vpRays || [];
-
-        const maxId = Math.max(
-          0,
-          ...toolState.tools.measurements.map((m) => m.id),
-          ...toolState.tools.refObjects.map((o) => o.id),
-          ...toolState.tools.vpRays.map((r) => r.id),
-        );
-
-        toolState.tools.nextId = Math.max(
-          p.nextId ?? 1,
-          maxId + 1,
-        );
-
-        toolState.view.realSizeActive = false;
-        toolState.tools.pendingPoint = null;
-        toolState.tools.hoverPoint = null;
-        toolState.tools.activeTool = null;
-
-        rebuildOriented();
-        onDone();
-      },
+      () => applyProjectData(p, onDone),
     );
   };
 
   reader.readAsText(file);
+}
+
+/**
+ * Applies project metadata to the current state. The image itself must have
+ * been loaded already (loadImageFromDataUrl / loadImageFromBlob).
+ */
+export function applyProjectData(p: ProjectMeta, onDone: () => void) {
+  toolState.scale.scaleDim =
+    p.scaleDim === 'height' ? 'height' : 'width';
+  toolState.scale.scaleValue =
+    typeof p.scaleValue === 'number' && p.scaleValue > 0
+      ? p.scaleValue
+      : 14.5;
+  toolState.scale.unit = p.unit === 'mm' ? 'mm' : 'cm';
+
+  toolState.tools.gridRows = p.gridRows || 10;
+  toolState.tools.gridCols = p.gridCols || 10;
+  toolState.tools.showGrid = p.showGrid !== false;
+  toolState.tools.showRulerTop = p.showRulerTop !== false;
+  toolState.tools.showRulerLeft = p.showRulerLeft !== false;
+  toolState.tools.goldenMode = p.goldenMode || 'none';
+
+  toolState.tools.measurements = p.measurements || [];
+
+  const counters: Record<RefObjectType, number> = {
+    h: 0,
+    v: 0,
+    edge: 0,
+    custom: 0,
+    point: 0,
+  };
+
+  toolState.tools.refObjects =
+    (p.refObjects || []).map((o) => {
+      counters[o.type] =
+        (counters[o.type] || 0) + 1;
+
+      return {
+        ...o,
+        name:
+          o.name ||
+          `${LINE_TYPE_LABEL[o.type]} ${counters[o.type]}`,
+        locked: o.locked ?? false,
+        color: o.color ?? DEFAULT_REF_COLOR,
+      };
+    });
+
+  toolState.tools.typeCounters = counters;
+
+  toolState.tools.vanishingPoint =
+    p.vanishingPoint || null;
+
+  toolState.tools.vpRays =
+    p.vpRays || [];
+
+  const maxId = Math.max(
+    0,
+    ...toolState.tools.measurements.map((m) => m.id),
+    ...toolState.tools.refObjects.map((o) => o.id),
+    ...toolState.tools.vpRays.map((r) => r.id),
+  );
+
+  toolState.tools.nextId = Math.max(
+    p.nextId ?? 1,
+    maxId + 1,
+  );
+
+  toolState.view.realSizeActive = false;
+  toolState.tools.pendingPoint = null;
+  toolState.tools.hoverPoint = null;
+  toolState.tools.activeTool = null;
+
+  const t = p.transform;
+  if (
+    t &&
+    Number.isFinite(t.rotation) &&
+    Number.isFinite(t.scaleX) &&
+    Number.isFinite(t.scaleY)
+  ) {
+    transformState.rotation = t.rotation;
+    transformState.scaleX = t.scaleX || 1;
+    transformState.scaleY = t.scaleY || 1;
+  }
+
+  rebuildOriented();
+  saveScale();
+
+  const v = p.view;
+  if (
+    v &&
+    Number.isFinite(v.zoom) &&
+    v.zoom > 0 &&
+    Number.isFinite(v.panX) &&
+    Number.isFinite(v.panY)
+  ) {
+    toolState.view.zoom = v.zoom;
+    toolState.view.panX = v.panX;
+    toolState.view.panY = v.panY;
+  }
+
+  onDone();
+}
+
+/** Closes the current project and leaves the app in a fresh state. */
+export function clearCurrentProject() {
+  toolState.file.image = null;
+  toolState.file.naturalW = 0;
+  toolState.file.naturalH = 0;
+  toolState.file.fileName = '';
+  toolState.file.originalFileName = '';
+  toolState.file.sourceBlob = null;
+
+  toolState.tools.measurements = [];
+  toolState.tools.refObjects = [];
+  toolState.tools.typeCounters = freshTypeCounters();
+  toolState.tools.vanishingPoint = null;
+  toolState.tools.vpRays = [];
+  toolState.tools.pendingPoint = null;
+  toolState.tools.hoverPoint = null;
+  toolState.tools.activeTool = null;
+  toolState.tools.nextId = 1;
+
+  toolState.view.zoom = 1;
+  toolState.view.panX = 0;
+  toolState.view.panY = 0;
+  toolState.view.realSizeActive = false;
+  toolState.view.savedZoom = 1;
+  toolState.view.savedPanX = 0;
+  toolState.view.savedPanY = 0;
+
+  cleanTransform();
 }
 
 /** Flattens the image plus every active overlay into a single PNG at full resolution. */
